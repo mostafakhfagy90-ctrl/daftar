@@ -34,6 +34,7 @@
     <button id="tab-cash" data-ic="💵" class="tab">الكاش</button>
     <button id="tab-daily" data-ic="📅" class="tab">اليومية</button>
     <button id="tab-lines" data-ic="📞" class="tab">الخطوط</button>
+    <button id="tab-treasury" data-ic="🏦" class="tab">الخزنة</button>
     <button id="tab-closing" data-ic="✅" class="tab">التقفيل</button>
   </div>
 
@@ -65,6 +66,14 @@
     <div class="total-bar">
       <span>إجمالي الكاش</span>
       <strong id="cash-total">0 جنيه</strong>
+    </div>
+  </div>
+
+  <div id="treasury-view" class="section-view" hidden>
+    <div class="closing-card">
+      <p class="tr-hint">اكتب المبلغ اللي معاك من كل فئة (مثلا ٢٠٠ ألف في فئة ال٢٠٠)، أو قولها بالصوت 🎙️</p>
+      <div id="tr-rows"></div>
+      <div class="closing-row sum"><span>إجمالي الخزنة</span><strong id="tr-total">0 جنيه</strong></div>
     </div>
   </div>
 

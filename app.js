@@ -12,6 +12,8 @@ let lines = [];
 let assigns = [];
 let dailyRule = { key: "dailyRule", min: 5, unit: 5, first: 650, step: 500 };
 let lineDefaults = { key: "lineDefaults", target: 180000, days: 3 };
+let treasury = { key: "treasury", d: {} };
+const TREASURY_DENOMS = [200, 100, 50, 20, 10, 5];
 const DEFAULT_CASH_ROWS = ["اخضر", "لبني", "هواوي", "S", "O", "R", "D", "ابوصغير", "ابوامر", "احمر", "K", "F.V/K.V", "", ""];
 
 function openDB() {
@@ -267,8 +269,8 @@ function getDateString() {
 }
 
 // ===== التصدير: نسخة من كل تاب لوحدها أو الكل (إكسيل / PDF) =====
-const VIEW_TITLES = { in: "الداخل", out: "الخارج", cash: "الكاش", daily: "اليومية", lines: "الخطوط", closing: "التقفيل" };
-const ALL_VIEWS = ["in", "out", "cash", "daily", "lines", "closing"];
+const VIEW_TITLES = { in: "الداخل", out: "الخارج", cash: "الكاش", daily: "اليومية", lines: "الخطوط", treasury: "الخزنة", closing: "التقفيل" };
+const ALL_VIEWS = ["in", "out", "cash", "daily", "lines", "treasury", "closing"];
 
 function closingFigures() {
   const cash = cashTotal();
@@ -288,6 +290,14 @@ function closingYomia() {
   const delta = round2(yom - daily);
   const verdict = delta === 0 ? "اليومية مظبوطة" : (delta > 0 ? "زيادة بمبلغ" : "نقص بمبلغ");
   return { f: f, prev: prev, yom: yom, daily: daily, delta: delta, verdict: verdict };
+}
+
+function treasuryAmt(d) {
+  return Number(treasury.d && treasury.d[d]) || 0;
+}
+
+function treasuryTotal() {
+  return round2(TREASURY_DENOMS.reduce((t, d) => t + treasuryAmt(d), 0));
 }
 
 function signedMoney(n) {
@@ -379,6 +389,14 @@ function viewSheetData(view) {
     return dailySheetRows(viewedDay());
   } else if (view === "lines") {
     return linesSheetRows();
+  } else if (view === "treasury") {
+    rows.push(["الفئة", "المبلغ", "عدد الورقات تقريبا"]);
+    for (const d of TREASURY_DENOMS) {
+      const amt = treasuryAmt(d);
+      rows.push([d, amt || "", amt ? Math.round(amt / d) : ""]);
+    }
+    rows.push([]);
+    rows.push(["إجمالي الخزنة", treasuryTotal(), ""]);
   } else {
     const f = closingFigures();
     rows.push(["البند", "القيمة"]);
@@ -468,6 +486,15 @@ function reportHtml(view) {
     }
     if (data2.length === 1) rows = '<tr><td colspan="9">لا توجد خطوط مخصصة</td></tr>';
     body = '<table class="rp-table">' + head + rows + "</table>";
+  } else if (view === "treasury") {
+    const head = "<tr>" + th("الفئة") + th("المبلغ") + th("عدد الورقات تقريبا") + "</tr>";
+    let rows = "";
+    for (const d of TREASURY_DENOMS) {
+      const amt = treasuryAmt(d);
+      rows += "<tr>" + td(d, "nm") + td(amt || "") + td(amt ? Math.round(amt / d) : "") + "</tr>";
+    }
+    rows += '<tr class="tot">' + td("إجمالي الخزنة", "nm") + td(treasuryTotal(), "sm") + td("") + "</tr>";
+    body = '<table class="rp-table rp-narrow">' + head + rows + "</table>";
   } else {
     const f = closingFigures();
     const y = closingYomia();
@@ -650,7 +677,7 @@ function ensurePrintStyle() {
 }
 
 function printFit(view) {
-  if (view === "closing") return { fs: 19, py: 10, px: 16 };
+  if (view === "closing" || view === "treasury") return { fs: 19, py: 10, px: 16 };
   const rows = viewSheetData(view);
   let nr = rows.length + 2;
   if (view === "daily") nr = Math.max(20, lastUsedRow(viewedDay()) + 1) + 4;
@@ -765,6 +792,11 @@ fileImport.addEventListener("change", (e) => {
           prev: Number(importedData.closing.prev) || 0
         };
         await putStore("settings", closing);
+      }
+      if (importedData.treasury && importedData.treasury.d) {
+        treasury = { key: "treasury", d: {} };
+        for (const d of TREASURY_DENOMS) treasury.d[d] = Number(importedData.treasury.d[d]) || 0;
+        await putStore("settings", treasury);
       }
       if (importedData.dailyRule) {
         Object.assign(dailyRule, importedData.dailyRule, { key: "dailyRule" });
@@ -1268,6 +1300,8 @@ const tabCash = document.getElementById("tab-cash");
 const tabDaily = document.getElementById("tab-daily");
 const tabLines = document.getElementById("tab-lines");
 const tabClosing = document.getElementById("tab-closing");
+const tabTreasury = document.getElementById("tab-treasury");
+const treasuryView = document.getElementById("treasury-view");
 const cashView = document.getElementById("cash-view");
 const dailyView = document.getElementById("daily-view");
 const linesView = document.getElementById("lines-view");
@@ -1283,7 +1317,7 @@ function showView(view) {
   currentView = view;
   if (view === "in" || view === "out") currentBook = view;
   document.body.classList.toggle("out", view === "out");
-  const tabs = [["in", tabIn], ["out", tabOut], ["cash", tabCash], ["daily", tabDaily], ["lines", tabLines], ["closing", tabClosing]];
+  const tabs = [["in", tabIn], ["out", tabOut], ["cash", tabCash], ["daily", tabDaily], ["lines", tabLines], ["treasury", tabTreasury], ["closing", tabClosing]];
   for (const [v, t] of tabs) {
     t.classList.toggle("active", view === v);
     if (view === v && t.scrollIntoView) t.scrollIntoView({ inline: "center", block: "nearest" });
@@ -1296,6 +1330,7 @@ function showView(view) {
   cashView.hidden = view !== "cash";
   dailyView.hidden = view !== "daily";
   linesView.hidden = view !== "lines";
+  treasuryView.hidden = view !== "treasury";
   closingView.hidden = view !== "closing";
   btnAdd.hidden = !(ledger || view === "cash" || view === "daily");
   btnAdd.textContent = view === "cash" ? "إضافة خط" : (view === "daily" ? "إضافة مبلغ" : "عملية جديدة");
@@ -1304,6 +1339,7 @@ function showView(view) {
   if (view === "cash") renderCash();
   if (view === "daily") renderDaily();
   if (view === "lines") renderLines();
+  if (view === "treasury") renderTreasury();
   if (view === "closing") renderClosing();
 }
 
@@ -1624,6 +1660,111 @@ tabDaily.addEventListener("click", () => showView("daily"));
 tabLines.addEventListener("click", () => showView("lines"));
 tabClosing.addEventListener("click", () => showView("closing"));
 
+// ===== قسم الخزنة: مبلغ لكل فئة =====
+const trRows = document.getElementById("tr-rows");
+const trTotalEl = document.getElementById("tr-total");
+let treasuryTimer = null;
+
+function renderTreasury(keepInputs) {
+  if (!trRows.children.length) {
+    trRows.innerHTML = TREASURY_DENOMS.map(d =>
+      '<div class="tr-row"><span class="tr-den">فئة ' + d + '</span>' +
+      '<div class="tr-mid"><input type="number" inputmode="decimal" step="any" min="0" placeholder="0" data-d="' + d + '"></div>' +
+      '<span class="tr-notes" data-n="' + d + '"></span></div>').join("");
+  }
+  for (const d of TREASURY_DENOMS) {
+    const amt = treasuryAmt(d);
+    const inp = trRows.querySelector('input[data-d="' + d + '"]');
+    if (!keepInputs) inp.value = amt ? amt : "";
+    trRows.querySelector('[data-n="' + d + '"]').textContent = amt ? "≈ " + money(Math.round(amt / d)) + " ورقة" : "";
+  }
+  trTotalEl.textContent = money(treasuryTotal()) + " جنيه";
+}
+
+async function saveTreasuryNow() {
+  clearTimeout(treasuryTimer);
+  treasuryTimer = null;
+  try {
+    await putStore("settings", treasury);
+  } catch (e) {
+    alert("لم يتم الحفظ! حاول مرة أخرى.");
+  }
+}
+
+trRows.addEventListener("input", (e) => {
+  const inp = e.target.closest("input[data-d]");
+  if (!inp) return;
+  const v = Number(inp.value);
+  if (!treasury.d) treasury.d = {};
+  treasury.d[inp.dataset.d] = v > 0 ? v : 0;
+  renderTreasury(true);
+  clearTimeout(treasuryTimer);
+  treasuryTimer = setTimeout(saveTreasuryNow, 400);
+});
+trRows.addEventListener("change", () => { if (treasuryTimer) saveTreasuryNow(); });
+document.addEventListener("visibilitychange", () => {
+  if (document.hidden && treasuryTimer) saveTreasuryNow();
+});
+tabTreasury.addEventListener("click", () => showView("treasury"));
+
+// الصوت: "معايا 200 ألف في فئة ال200 و 50 ألف في فئة ال100"
+const FEAT_WORDS = ["فئه", "الفئه", "فئات", "الفئات"];
+
+function treasuryDenomValue(n) {
+  if (n.length > 2 && n.slice(0, 2) === "ال") n = n.slice(2);
+  if (isDigits(n)) return Number(n);
+  if (n in NUM_WORDS) return NUM_WORDS[n];
+  return null;
+}
+
+function parseTreasuryCommand(clean) {
+  const spaced = clean
+    .replace(/(\d)[,،٬](?=\d{3}\b)/g, "$1")
+    .replace(/٫/g, ".")
+    .replace(/(\d)([^\d\s.])/g, "$1 $2")
+    .replace(/([^\d\s.])(\d)/g, "$1 $2");
+  const toks = [];
+  for (const orig of spaced.split(/\s+/).filter(Boolean)) {
+    const n = normAr(orig);
+    if (n.length > 1 && n[0] === "و" && !isDigits(n) && !isNumberToken(n)) {
+      const rest = n.slice(1);
+      if (FEAT_WORDS.includes(rest) || isNumberToken(rest) || isFractionToken(rest)) {
+        toks.push("و");
+        toks.push(rest);
+        continue;
+      }
+    }
+    toks.push(n);
+  }
+  const idx = [];
+  toks.forEach((n, i) => { if (FEAT_WORDS.includes(n)) idx.push(i); });
+  const amountOf = (arr) => numberValue(arr.filter(n => n === "و" || isNumberToken(n) || isFractionToken(n)));
+  const denomAt = (i) => {
+    let j = i + 1;
+    if (toks[j] === "ال") j++;
+    if (j >= toks.length) return { d: null, next: j };
+    return { d: treasuryDenomValue(toks[j]), next: j + 1 };
+  };
+  const items = [];
+  const denomFirst = !toks.slice(0, idx[0]).some(isNumberToken);
+  if (denomFirst) {
+    for (let k = 0; k < idx.length; k++) {
+      const dn = denomAt(idx[k]);
+      const end = k + 1 < idx.length ? idx[k + 1] : toks.length;
+      items.push({ d: dn.d, amount: amountOf(toks.slice(dn.next, end)) });
+    }
+  } else {
+    let pos = 0;
+    for (const i of idx) {
+      if (i < pos) continue;
+      const dn = denomAt(i);
+      items.push({ d: dn.d, amount: amountOf(toks.slice(pos, i)) });
+      pos = dn.next;
+    }
+  }
+  return { type: "treasury", items: items };
+}
+
 // ----- أوامر الصوت للكاش والتقفيل -----
 const CASH_ALIASES = {
   "اس": "s", "او": "o", "اوه": "o", "ار": "r", "دي": "d", "كي": "k", "اف": "f"
@@ -1668,6 +1809,10 @@ function parseSectionCommand(text) {
     .replace(/[۰-۹]/g, d => "۰۱۲۳۴۵۶۷۸۹".indexOf(d));
   const tokens = clean.split(/\s+/).filter(Boolean).map(t => ({ orig: t, n: normAr(t) }));
 
+  if (tokens.some(t => FEAT_WORDS.includes(t.n) || (t.n.length > 1 && t.n[0] === "و" && FEAT_WORDS.includes(t.n.slice(1))))) {
+    return parseTreasuryCommand(clean);
+  }
+
   const iT = tokens.findIndex(t => t.n === "الخزنه" || t.n === "خزنه");
   const iB = tokens.findIndex(t => t.n === "الرصيد" || t.n === "رصيد");
   if (iT !== -1 || iB !== -1) {
@@ -1694,6 +1839,29 @@ function parseSectionCommand(text) {
 
 async function runSectionCommand(cmd, heard) {
   const head = "سمعتك بتقول: " + heard + "\n\n";
+
+  if (cmd.type === "treasury") {
+    const good = cmd.items.filter(x => TREASURY_DENOMS.includes(x.d) && x.amount > 0);
+    const bad = cmd.items.length - good.length;
+    if (!good.length) {
+      alert(head + "ما فهمتش الفئة أو المبلغ. قول مثلا: معايا 200 ألف في فئة ال200.");
+      return;
+    }
+    const txt = good.map(x => "فئة " + x.d + " = " + money(x.amount) + (treasuryAmt(x.d) ? " (كان " + money(treasuryAmt(x.d)) + ")" : "")).join("\n");
+    if (!confirm(head + "تسجّل في الخزنة:\n" + txt + (bad ? "\n\n(في " + bad + " جزء ما فهمتوش، هيتتجاهل)" : "") + "\n")) return;
+    const old = Object.assign({}, treasury.d);
+    if (!treasury.d) treasury.d = {};
+    for (const x of good) treasury.d[x.d] = x.amount;
+    showView("treasury");
+    try {
+      await putStore("settings", treasury);
+    } catch (err) {
+      treasury.d = old;
+      alert("لم يتم الحفظ! حاول مرة أخرى.");
+      renderTreasury();
+    }
+    return;
+  }
 
   if (cmd.type === "closing") {
     const label = cmd.field === "treasury" ? "الخزنة" : "الرصيد";
@@ -1942,7 +2110,10 @@ dComm.addEventListener("input", () => {
   }
 });
 
+let dragEndAt = 0;
+
 dailyTable.addEventListener("click", (e) => {
+  if (Date.now() - dragEndAt < 600) return;
   const cell = e.target.closest("td.dw, td.dc");
   if (!cell) return;
   openDailyDialog(Number(cell.dataset.p), Number(cell.dataset.r));
@@ -1995,6 +2166,118 @@ dailyForm.addEventListener("submit", async (e) => {
   dailyDialog.close();
   renderDaily();
 });
+
+
+// ----- نقل خانة لمكان تاني بالسحب: اضغط مطوّلا على خانة فيها مبلغ واسحبها -----
+(function () {
+  let timer = null, drag = null, over = null, sx = 0, sy = 0;
+  const wrap = dailyTable.closest(".daily-wrap");
+  const pairOf = (td) => td ? { p: Number(td.dataset.p), r: Number(td.dataset.r) } : null;
+  const cellsOf = (pr) => dailyTable.querySelectorAll('td[data-p="' + pr.p + '"][data-r="' + pr.r + '"]');
+  const tdAt = (x, y) => { const el = document.elementFromPoint(x, y); return el ? el.closest("td.dw, td.dc") : null; };
+  function clearMarks() {
+    dailyTable.querySelectorAll(".dsrc, .dover").forEach(el => el.classList.remove("dsrc", "dover"));
+  }
+  function begin(td) {
+    const day = viewedDay();
+    const src = pairOf(td);
+    if (!day || !day.cells[cellKey(src.p, src.r)]) return false;
+    drag = { day: day, src: src };
+    cellsOf(src).forEach(el => el.classList.add("dsrc"));
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) {} }
+    return true;
+  }
+  function hover(x, y) {
+    dailyTable.querySelectorAll(".dover").forEach(el => el.classList.remove("dover"));
+    over = null;
+    const pr = pairOf(tdAt(x, y));
+    if (pr && !(pr.p === drag.src.p && pr.r === drag.src.r)) {
+      over = pr;
+      cellsOf(pr).forEach(el => el.classList.add("dover"));
+    }
+    const rc = wrap.getBoundingClientRect();
+    if (y < rc.top + 50) wrap.scrollTop -= 14; else if (y > rc.bottom - 50) wrap.scrollTop += 14;
+    if (x < rc.left + 40) wrap.scrollLeft -= 14; else if (x > rc.right - 40) wrap.scrollLeft += 14;
+  }
+  function cancel() {
+    clearTimeout(timer);
+    timer = null;
+    if (drag) { drag = null; over = null; clearMarks(); }
+  }
+  async function drop() {
+    const d = drag, tgt = over;
+    drag = null;
+    over = null;
+    clearMarks();
+    dragEndAt = Date.now();
+    if (!d || !tgt) return;
+    const day = d.day;
+    const a = cellKey(d.src.p, d.src.r), b = cellKey(tgt.p, tgt.r);
+    const ca = day.cells[a], cb = day.cells[b];
+    if (!ca) return;
+    if (tgt.r >= day.rows) return;
+    if (cb && !confirm("الخانة دي فيها " + money(cb.w) + ". تبدّل مكان الخانتين؟")) return;
+    day.cells[b] = ca;
+    if (cb) day.cells[a] = cb; else delete day.cells[a];
+    await saveDay(day, () => {
+      day.cells[a] = ca;
+      if (cb) day.cells[b] = cb; else delete day.cells[b];
+    });
+    renderDaily();
+  }
+
+  dailyTable.addEventListener("touchstart", (e) => {
+    if (e.touches.length !== 1) { cancel(); return; }
+    const td = e.target.closest("td.dw, td.dc");
+    if (!td) return;
+    sx = e.touches[0].clientX;
+    sy = e.touches[0].clientY;
+    clearTimeout(timer);
+    timer = setTimeout(() => { timer = null; begin(td); }, 380);
+  }, { passive: true });
+  dailyTable.addEventListener("touchmove", (e) => {
+    const t = e.touches[0];
+    if (drag) {
+      e.preventDefault();
+      hover(t.clientX, t.clientY);
+    } else if (timer && Math.hypot(t.clientX - sx, t.clientY - sy) > 10) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }, { passive: false });
+  dailyTable.addEventListener("touchend", (e) => {
+    clearTimeout(timer);
+    timer = null;
+    if (drag) {
+      if (e.cancelable) e.preventDefault();
+      drop();
+    }
+  });
+  dailyTable.addEventListener("touchcancel", cancel);
+  dailyTable.addEventListener("contextmenu", (e) => { if (timer || drag) e.preventDefault(); });
+
+  // بالماوس (على الكمبيوتر): اسحب مباشرة
+  dailyTable.addEventListener("mousedown", (e) => {
+    if (e.button !== 0) return;
+    const td = e.target.closest("td.dw, td.dc");
+    if (!td) return;
+    const x0 = e.clientX, y0 = e.clientY;
+    const mv = (ev) => {
+      if (!drag) {
+        if (Math.hypot(ev.clientX - x0, ev.clientY - y0) <= 6) return;
+        if (!begin(td)) { cleanup(); return; }
+      }
+      hover(ev.clientX, ev.clientY);
+    };
+    const up = () => { cleanup(); if (drag) drop(); };
+    const cleanup = () => {
+      document.removeEventListener("mousemove", mv);
+      document.removeEventListener("mouseup", up);
+    };
+    document.addEventListener("mousemove", mv);
+    document.addEventListener("mouseup", up);
+  });
+})();
 
 // ----- التنقل بين الأيام -----
 function stepDay(dir) {
@@ -2765,6 +3048,8 @@ async function start() {
     for (const p of all) data[p.book].push(p);
     cashRows = await loadCash();
     closing = await loadClosing();
+    treasury = await loadSetting("treasury", treasury);
+    if (!treasury.d) treasury.d = {};
     dailyRule = await loadSetting("dailyRule", dailyRule);
     lineDefaults = await loadSetting("lineDefaults", lineDefaults);
     dailyDays = (await loadAllFrom("daily")).sort((a, b) => a.id - b.id);
@@ -2830,6 +3115,7 @@ function buildBackup() {
     out: data.out.filter(p => p.ops.length > 0),
     cash: cashRows.map(r => ({ id: r.id, name: r.n1, n1: r.n1, n2: r.n2, c1: r.c1, c2: r.c2, order: r.order })),
     closing: { treasury: closing.treasury, balance: closing.balance, prev: closing.prev || 0 },
+    treasury: { d: Object.assign({}, treasury.d) },
     daily: dailyDays,
     lines: lines,
     assigns: assigns,
@@ -2935,6 +3221,8 @@ function logState() {
   }
   for (const r of cashRows) S.cash[r.id] = { n1: r.n1 || "", n2: r.n2 || "", v1: cashValue(r, 1), v2: cashValue(r, 2) };
   S.closing = { treasury: closing.treasury, balance: closing.balance, prev: closing.prev || 0 };
+  S.treasury = {};
+  for (const d of TREASURY_DENOMS) S.treasury[d] = treasuryAmt(d);
   for (const d of dailyDays) S.daily[d.id] = { date: d.date, cells: JSON.parse(JSON.stringify(d.cells || {})) };
   for (const l of lines) S.lines[l.n] = { name: l.name, phone: l.phone };
   for (const a of assigns) {
@@ -3000,6 +3288,11 @@ function diffLog(o, n) {
   const labels = { treasury: "الخزنة", balance: "الرصيد", prev: "التقفيل السابق" };
   for (const f of ["treasury", "balance", "prev"]) {
     if (o.closing && o.closing[f] !== n.closing[f]) add("closing", labels[f] + ": " + money(o.closing[f]) + " ← " + money(n.closing[f]));
+  }
+  // الخزنة
+  for (const d of TREASURY_DENOMS) {
+    const x = (o.treasury && o.treasury[d]) || 0, y = (n.treasury && n.treasury[d]) || 0;
+    if (x !== y) add("treasury", "الخزنة فئة " + d + ": " + money(x) + " ← " + money(y));
   }
   // اليومية
   for (const id of Object.keys(n.daily)) {
