@@ -1,5 +1,5 @@
-// دفتر - Service Worker (نسخة v23)
-const CACHE = "daftar-v23";
+// دفتر - Service Worker (نسخة v24)
+const CACHE = "daftar-v24";
 const SHELL = [
   "./",
   "index.html",

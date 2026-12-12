@@ -276,7 +276,7 @@ function closingFigures() {
   const cash = cashTotal();
   const out = ledgerTotal("out");
   const inn = ledgerTotal("in");
-  const total4 = round2(closing.treasury + cash + out + closing.balance);
+  const total4 = round2(treasuryTotal() + cash + out + closing.balance);
   const diff = round2(total4 - inn);
   return { cash: cash, out: out, inn: inn, total4: total4, diff: diff };
 }
@@ -400,7 +400,7 @@ function viewSheetData(view) {
   } else {
     const f = closingFigures();
     rows.push(["البند", "القيمة"]);
-    rows.push(["الخزنة", closing.treasury]);
+    rows.push(["الخزنة", treasuryTotal()]);
     rows.push(["الكاش", f.cash]);
     rows.push(["الخارج", f.out]);
     rows.push(["الرصيد", closing.balance]);
@@ -501,7 +501,7 @@ function reportHtml(view) {
     const line = (label, v, cls) => '<tr class="' + (cls || "") + '"><td class="lb">' + esc(label) + "</td>" + td(v, "vl") + "</tr>";
     const vcls = y.delta === 0 ? "tot ok" : "tot bad";
     body = '<table class="rp-table rp-narrow">' +
-      line("الخزنة", closing.treasury) + line("الكاش", f.cash) + line("الخارج", f.out) + line("الرصيد", closing.balance) +
+      line("الخزنة", treasuryTotal()) + line("الكاش", f.cash) + line("الخارج", f.out) + line("الرصيد", closing.balance) +
       line("المجموع", f.total4, "tot") + line("إجمالي الداخل", f.inn) +
       line("التقفيل", f.diff, "tot") + line("التقفيل السابق", y.prev) + line("اليومية", y.yom, "tot") +
       line("مجموع تاب اليومية", y.daily) + line(y.verdict, Math.abs(y.delta), vcls) + "</table>";
@@ -1604,12 +1604,12 @@ function renderClosing(keepInputs) {
   const out = ledgerTotal("out");
   const inn = ledgerTotal("in");
   if (!keepInputs) {
-    cTreasury.value = closing.treasury ? closing.treasury : "";
     cBalance.value = closing.balance ? closing.balance : "";
   }
-  const total4 = round2(closing.treasury + cash + out + closing.balance);
+  const total4 = round2(treasuryTotal() + cash + out + closing.balance);
   const diff = round2(total4 - inn);
 
+  cTreasury.textContent = money(treasuryTotal());
   document.getElementById("c-cash").textContent = money(cash);
   document.getElementById("c-out").textContent = money(out);
   document.getElementById("c-sum").textContent = money(total4);
@@ -1637,7 +1637,6 @@ async function saveClosingNow() {
 }
 
 function onClosingInput() {
-  closing.treasury = Number(cTreasury.value) || 0;
   closing.balance = Number(cBalance.value) || 0;
   closing.prev = Number(cPrev.value) || 0;
   renderClosing(true);
@@ -1645,11 +1644,9 @@ function onClosingInput() {
   closingTimer = setTimeout(saveClosingNow, 400);
 }
 
-cTreasury.addEventListener("input", onClosingInput);
 cBalance.addEventListener("input", onClosingInput);
 cPrev.addEventListener("input", onClosingInput);
 cPrev.addEventListener("change", saveClosingNow);
-cTreasury.addEventListener("change", saveClosingNow);
 cBalance.addEventListener("change", saveClosingNow);
 document.addEventListener("visibilitychange", () => {
   if (document.hidden && closingTimer) saveClosingNow();
@@ -1860,6 +1857,11 @@ async function runSectionCommand(cmd, heard) {
       alert("لم يتم الحفظ! حاول مرة أخرى.");
       renderTreasury();
     }
+    return;
+  }
+
+  if (cmd.type === "closing" && cmd.field === "treasury") {
+    alert(head + "الخزنة بتتحسب تلقائي من تاب الخزنة. قول مثلا: معايا 200 ألف في فئة ال200.");
     return;
   }
 
